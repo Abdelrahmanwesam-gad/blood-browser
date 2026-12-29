@@ -4,13 +4,23 @@ test "worker accounting reads the running process, not a Linux page size constan
     provide { std.sys.Host, Sys } {
         let page = Sys.getpagesize().to_u64()
         assert page > 0
-        assert resident(0, page) == 0
-        assert resident(std.sys.Process.pid().to_i32(), page) > 0
+        assert resident(0, page).is_none()
+        assert resident(std.sys.Process.pid().to_i32(), page).is_some()
         assert std.mem.size_of<TaskInfo>() == 96
         if std.os.target() is .MacOs {
             assert MSG_DONTWAIT == 128 && MSG_NOSIGNAL == 524288
         } else {
             assert MSG_DONTWAIT == 64 && MSG_NOSIGNAL == 16384
         }
+    }
+}
+
+test "a process whose resident bytes cannot be read is not zero" {
+    provide { std.sys.Host, Sys } {
+        let page = Sys.getpagesize().to_u64()
+        // A pid no process has: the read fails, and the caller must be able to
+        // tell that apart from a worker that genuinely uses no memory.
+        assert resident(2_000_000_000, page).is_none()
+        assert resident(std.sys.Process.pid().to_i32(), page).is_some()
     }
 }
