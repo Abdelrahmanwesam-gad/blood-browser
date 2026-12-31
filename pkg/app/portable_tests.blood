@@ -21,6 +21,10 @@ test "a process whose resident bytes cannot be read is not zero" {
         // A pid no process has: the read fails, and the caller must be able to
         // tell that apart from a worker that genuinely uses no memory.
         assert resident(2_000_000_000, page).is_none()
+        assert statm_resident("10 bad 0", page).is_none()
+        assert statm_resident("10 18446744073709551615", page).is_none()
+        assert statm_resident("10 0 0", page) is .Some(z) && z == 0
+        assert statm_resident("10 2 0", page) is .Some(v) && v == 2 * page
         assert resident(std.sys.Process.pid().to_i32(), page).is_some()
     }
 }

@@ -412,9 +412,16 @@ pub fn resident(pid: i32, page: u64) -> Option<u64> needs { std.sys.Fs, Sys } {
         return .Some(task.resident_bytes)
     }
     let text = std.sys.Fs.read_text("/proc/$pid/statm") ?? ""
-    let f = text.split(" ")
-    if f.len() < 2 { return .None }
-    .Some((std.num.parse_u64(f[1]) ?? 0) * page)
+    statm_resident(text, page)
+}
+
+priv fn statm_resident(text: str, page: u64) -> Option<u64> {
+    let f = text.trim().split(" ")
+    if f.len() < 2 || page == 0 { return .None }
+    let parsed: Option<u64> = try std.num.parse_u64(f[1])
+    let .Some(pages) = parsed else { return .None }
+    if pages > 18446744073709551615u64 / page { return .None }
+    .Some(pages * page)
 }
 
 /// Deadlines, memory and the dead. Call it at least as often as `Pool.pause` asks.
