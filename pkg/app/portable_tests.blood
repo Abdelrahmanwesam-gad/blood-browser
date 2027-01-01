@@ -28,3 +28,16 @@ test "a process whose resident bytes cannot be read is not zero" {
         assert resident(std.sys.Process.pid().to_i32(), page).is_some()
     }
 }
+
+test "a worker can lose RSS accounting even when the server has it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sys } {
+        let p = Pool.new(PoolConfig { size: 1 })
+        assert !p.warn_missing_rss
+        p.warn_missing_rss = true
+        assert checked_rss(mut p, std.sys.Process.pid().to_i32()).is_some()
+        assert p.warn_missing_rss
+        assert checked_rss(mut p, 2_000_000_000).is_none()
+        assert !p.warn_missing_rss
+        assert checked_rss(mut p, 2_000_000_000).is_none()
+    }
+}

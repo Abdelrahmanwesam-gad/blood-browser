@@ -78,6 +78,7 @@ pub struct Pool {
     retry_at: u64
     next_look: u64
     page_size: u64
+    warn_missing_rss: bool = false
     scratch: std.bytes.Bytes
 }
 
@@ -329,7 +330,7 @@ pub fn Pool.on_event(mut p: Pool, mut poller: std.sys.Poller, ev: std.sys.PollEv
         p.finish(mut poller, slot, .TimedOut)
         return
     }
-    let rss = resident(p.workers[slot].pid, p.page_size)
+    let rss = checked_rss(mut p, p.workers[slot].pid)
     if rss is .Some(bytes) && bytes > p.config.memory {
         p.stats.memory += 1
         p.finish(mut poller, slot, .Memory(bytes))
@@ -401,6 +402,17 @@ priv fn Pool.reap(mut p: Pool, mut poller: std.sys.Poller) needs { std.sys.Host,
     }
 }
 
+/// The server may be able to read its own RSS but not a worker's.
+/// Warn at most once, even if every subsequent sample is missing.
+priv fn checked_rss(mut p: Pool, pid: i32) -> Option<u64> needs { std.sys.Fs, std.sys.Stdio, Sys } {
+    let rss = resident(pid, p.page_size)
+    if p.warn_missing_rss && rss.is_none() {
+        p.warn_missing_rss = false
+        std.sys.Stdio.eprintln(r#"{"event":"warning","reason":"resident memory can't be read, so the --memory-mb limit is not enforced"}"#)
+    }
+    rss
+}
+
 /// Resident bytes of a process. `.None` when it can't be read, so a limit can't mistake that for zero.
 pub fn resident(pid: i32, page: u64) -> Option<u64> needs { std.sys.Fs, Sys } {
     if pid <= 0 { return .None }
@@ -442,7 +454,7 @@ pub fn Pool.tick(mut p: Pool, mut poller: std.sys.Poller) needs { std.sys.Host, 
             continue
         }
         if look {
-            let rss = resident(p.workers[i].pid, p.page_size)
+            let rss = checked_rss(mut p, p.workers[i].pid)
             p.workers[i].rss = rss.unwrap_or(0)
             if rss is .Some(bytes) && bytes > p.config.memory {
                 p.stats.memory += 1

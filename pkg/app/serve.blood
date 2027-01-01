@@ -441,11 +441,9 @@ priv fn serve(move cfg: ServerConfig) -> u8 needs { std.sys.Host, std.os.Libc, s
     let signals = std.sys.Signals.open([.Term, .Int])?
     defer { std.sys.Signals.close(move signals) ?? () }
     let pool = Pool.new(cfg.pool.clone())
-    // The memory limit compares resident bytes. Where they can't be read, such as
-    // without /proc, no worker is ever over it.
-    if resident(std.sys.Process.pid().to_i32(), pool.page_size).is_none() {
-        std.sys.Stdio.eprintln("{\"event\":\"warning\",\"reason\":\"resident memory can't be read, so the --memory-mb limit is not enforced\"}")
-    }
+    // Diagnose a missing RSS source before listening, and check actual workers too.
+    pool.warn_missing_rss = true
+    let _ = checked_rss(mut pool, std.sys.Process.pid().to_i32())
     let s = Server { cfg: move cfg, pool, poller: std.sys.Poll.open()?, scratch: std.bytes.Bytes.zeroed(65536) }
     defer {
         for i in 0..s.clients.len() { drop_client(mut s, i) }
